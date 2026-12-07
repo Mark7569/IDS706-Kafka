@@ -6,6 +6,7 @@ import plotly.graph_objects as go
 import psycopg
 from psycopg.rows import dict_row
 import streamlit as st
+from model_panel import render_model_panel
 
 
 st.set_page_config(
@@ -253,6 +254,9 @@ def live_dashboard():
             hide_index=True,
             use_container_width=True,
         )
+
+        st.divider()
+        render_model_panel(connect, run_id, symbol)
 
         with st.expander("How to interpret this dashboard"):
             st.write(

@@ -21,6 +21,9 @@ flowchart TD
     A["Historical CSV replay producer"] --> B["Kafka: market.trades"]
     B --> C["Storage consumer"]
     B --> D["Analytics consumer"]
+    B --> I["Sequence model consumer"]
+    I --> J["PostgreSQL: scores and model state"]
+    J --> G
     C --> E["PostgreSQL: market_trades"]
     D --> F["PostgreSQL: market_minute_stats"]
     E --> G["Streamlit dashboard"]
@@ -177,8 +180,9 @@ and VWAP against independent calculations from raw events.
 Charts, tables, pair selection, and automatic refresh were checked
 in the browser. Public access was verified on a phone using mobile data.
 
-Cross-cycle replay switching and the optional extension still require
-separate validation.
+The sequential modeling extension is integrated and visible through
+the public dashboard. Five model unit tests passed. Cross-cycle replay
+switching and integrated restart recovery still require validation.
 
 ## Public access
 
@@ -221,3 +225,58 @@ docker compose down
 - Price chart displays the latest 2,000 events for the selected run and pair.
 - Independent consumers may temporarily differ in processing progress.
 - Public availability depends on the local host and temporary tunnel.
+
+
+## Sequential modeling extension
+
+A third Kafka consumer, using group `market-sequence-v1`, maintains an
+online exponentially weighted log-return model for each replay run and
+trading pair.
+
+Before incorporating an event, the model predicts its price from the
+previous price and the prior estimated mean return. It scores the observed
+log return against the prior mean and standard deviation, then updates its
+state. This prevents the current event from influencing its own baseline.
+
+Configuration:
+
+- Exponential update weight: 0.05.
+- Warmup: 30 prior returns.
+- Minimum return standard deviation: 0.00001.
+- Candidate threshold: absolute z-score of at least 4.
+
+Scores are stored in `market_anomaly_scores`. Model state is stored in
+`sequence_model_state`. Score insertion and state updates occur in one
+transaction; already-scored event IDs are skipped on redelivery.
+
+The dashboard displays predictions, anomaly markers, score thresholds,
+candidate records, and mean absolute prediction error against a last-price
+baseline. Both MAEs use the same eligible events.
+
+### Observed result snapshot
+
+A BTC dashboard snapshot showed 3,527 eligible events and three anomaly
+candidates, a candidate rate of approximately 0.085%.
+
+Model MAE was 0.053258 USDT, compared with 0.050230 USDT for the last-price
+baseline. The model error was approximately 6.0% higher in this snapshot.
+This does not demonstrate a forecasting improvement over the baseline.
+
+The extension demonstrates sequential scoring, persistent state, and
+integration with the live pipeline. Candidate labels indicate unusual
+changes relative to recent history, not verified market anomalies.
+There are no labeled anomalies for estimating precision or recall.
+The threshold is a demonstration setting, not a calibrated probability.
+
+Repeated replay cycles reuse the same historical sample and do not provide
+independent evaluation evidence.
+
+### Model tests
+
+Five unit tests passed, covering warmup, constant-price behavior,
+score-before-update behavior, state restoration, and invalid inputs.
+
+Run them from the repository root:
+
+    docker compose run --rm --no-deps -v "$PWD:/workspace:ro" -w /workspace --entrypoint python model-consumer -m unittest discover -s tests -v
+
