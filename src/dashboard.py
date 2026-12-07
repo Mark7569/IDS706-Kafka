@@ -17,7 +17,7 @@ st.set_page_config(
 st.title("Market Replay Monitor")
 st.caption(
     "HISTORICAL REPLAY · Binance spot aggregate trades · "
-    "January 1, 2024 · Prices are historical, not current market quotes."
+    "January 1, 2024 · Repeated historical replay, not live market quotes."
 )
 
 
@@ -74,12 +74,21 @@ def live_dashboard():
 
             left, right = st.columns([2, 1])
             with left:
-                run_id = st.selectbox(
-                    "Replay run",
-                    options=list(labels),
-                    format_func=lambda value: labels[value],
-                    key="selected_run",
+                follow_latest = st.checkbox(
+                    "Follow latest replay run",
+                    value=True,
+                    key="follow_latest",
                 )
+                if follow_latest:
+                    run_id = runs[0]["run_id"]
+                    st.caption(f"Current run: {labels[run_id]}")
+                else:
+                    run_id = st.selectbox(
+                        "Replay run",
+                        options=list(labels),
+                        format_func=lambda value: labels[value],
+                        key="selected_run",
+                    )
             with right:
                 symbol = st.selectbox(
                     "Trading pair",

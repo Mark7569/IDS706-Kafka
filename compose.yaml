@@ -1,4 +1,21 @@
 services:
+  topic-init:
+    image: apache/kafka:3.9.1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        /opt/kafka/bin/kafka-topics.sh
+        --bootstrap-server kafka:29092
+        --create
+        --if-not-exists
+        --topic market.trades
+        --partitions 3
+        --replication-factor 1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+
   kafka-init:
     image: apache/kafka:3.9.1
     user: "0:0"
@@ -68,9 +85,12 @@ services:
       KAFKA_TOPIC: market.trades
       DATA_PATH: /app/data/historical_trades.csv
       EVENTS_PER_SECOND: "5"
+      REPLAY_LOOP: "true"
     volumes:
       - ./data:/app/data:ro
     depends_on:
+      topic-init:
+        condition: service_completed_successfully
       kafka:
         condition: service_healthy
 
@@ -87,6 +107,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     depends_on:
+      topic-init:
+        condition: service_completed_successfully
       kafka:
         condition: service_healthy
       postgres:
@@ -105,6 +127,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     depends_on:
+      topic-init:
+        condition: service_completed_successfully
       kafka:
         condition: service_healthy
       postgres:
@@ -127,7 +151,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - "127.0.0.1::8501"
+      - "127.0.0.1:58832:8501"
     depends_on:
       postgres:
         condition: service_healthy
