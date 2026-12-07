@@ -181,8 +181,9 @@ Charts, tables, pair selection, and automatic refresh were checked
 in the browser. Public access was verified on a phone using mobile data.
 
 The sequential modeling extension is integrated and visible through
-the public dashboard. Five model unit tests passed. Cross-cycle replay
-switching and integrated restart recovery still require validation.
+the public dashboard. Five model unit tests passed. Producer looping
+and consumer restart checks are documented below. Dashboard following
+across a natural full-length cycle remains a manual check.
 
 ## Public access
 
@@ -280,3 +281,54 @@ Run them from the repository root:
 
     docker compose run --rm --no-deps -v "$PWD:/workspace:ro" -w /workspace --entrypoint python model-consumer -m unittest discover -s tests -v
 
+
+
+## Replay and restart verification
+
+### Two-cycle Kafka integration check
+
+`scripts/check_replay_loop.py` replayed a 10-record sample through an
+isolated Kafka topic for two cycles.
+
+Verified results:
+
+- Both cycles completed.
+- Each cycle delivered all 10 source records.
+- The cycles used different run IDs.
+- All 20 event IDs were unique.
+- Both cycles contained the same source sample.
+- The temporary topic was deleted after the test.
+
+Run the check with:
+
+    docker compose run --rm --no-deps -v "$PWD/scripts:/checks:ro" --entrypoint python producer /checks/check_replay_loop.py
+
+### Consumer restart check
+
+With the producer paused, all three consumer groups caught up to offset
+20,605 on the populated partition. The other two partitions were empty.
+
+Database snapshots taken before and after restarting all three consumers
+were identical, including aggregate and model-state fingerprints.
+
+Evidence:
+
+- `scripts/recovery_snapshot.sql`
+- `docs/recovery_before.txt`
+- `docs/recovery_after.txt`
+
+The producer reported a message delivery timeout after the pause and
+exited. Its log showed 7,163 submitted, 7,162 acknowledged deliveries,
+and one delivery failure. Broker acceptance of the timed-out message
+was not independently established.
+
+After manually restarting the producer, a new replay run delivered events
+successfully. Raw events, aggregated event counts, and model scores all
+reached 20,799, confirming resumed consumer processing.
+
+The producer now uses `restart: unless-stopped`. A restart begins a new
+replay run from the start of the sample; it is not exact-position recovery.
+The restart policy itself has not been fault-injection tested.
+
+These checks do not establish recovery from every failure scenario or
+lossless delivery during arbitrary outages.

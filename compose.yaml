@@ -78,6 +78,7 @@ services:
       retries: 12
 
   producer:
+    restart: unless-stopped
     build: .
     command: ["python", "src/producer.py"]
     environment:
